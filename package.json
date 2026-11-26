@@ -23,7 +23,7 @@
 		"format": "prettier --check --write ."
 	},
 	"dependencies": {
-		"datocms-plugin-sdk": "^2.0.9"
+		"datocms-plugin-sdk": "^2.5.0"
 	},
 	"devDependencies": {
 		"esbuild": "^0.24.0",
