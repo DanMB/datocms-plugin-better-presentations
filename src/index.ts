@@ -31,8 +31,14 @@ const getValue = (field: Field | undefined, item: Item, ctx: BuildItemPresentati
 		: value;
 };
 
-const getPluginField = (id: string, fields: Field[], ctx: BuildItemPresentationInfoCtx) => {
-	return fields.find(f => f.attributes.appearance.addons.some(a => a.id === ctx.plugin.id && a.field_extension === id));
+// Dato stores JSON field values as strings; invalid JSON is ignored
+const parseJson = (value: unknown) => {
+	if (typeof value !== 'string') return value;
+	try {
+		return JSON.parse(value);
+	} catch {
+		return undefined;
+	}
 };
 
 connect({
@@ -65,61 +71,38 @@ connect({
 	async buildItemPresentationInfo(item: Item, ctx: BuildItemPresentationInfoCtx) {
 		const itemTypeId = item.relationships.item_type.data.id;
 		const modelFields = await loadModelFields(itemTypeId, ctx);
+		const valueOf = (field: Field | undefined) => getValue(field, item, ctx);
+		const pluginValue = (extensionId: string) =>
+			valueOf(
+				modelFields.find(f =>
+					f.attributes.appearance.addons.some(a => a.id === ctx.plugin.id && a.field_extension === extensionId)
+				)
+			);
 
-		// if there is a custom field, return that and ignore everything else
-		const customValue = getValue(getPluginField('BetterPresentation__Custom', modelFields, ctx), item, ctx);
-		if (customValue) {
-			// Dato stores JSON field values as strings; invalid or title-less JSON falls through to the other fields
-			let parsed: unknown = customValue;
-			if (typeof customValue === 'string') {
-				try {
-					parsed = JSON.parse(customValue);
-				} catch {}
-			}
-			if (isItemPresentationInfo(parsed)) return parsed;
-		}
+		// A valid custom JSON presentation wins over everything else
+		const custom = parseJson(pluginValue('BetterPresentation__Custom'));
+		if (isItemPresentationInfo(custom)) return custom;
 
-		let title: string | undefined;
-		let imageUrl: string | undefined;
-
-		// if there is a text block field, use that as the title
-		const html = getValue(getPluginField('BetterPresentation__BlockText', modelFields, ctx), item, ctx) as
-			string | undefined;
 		// DOMParser strips tags and decodes entities like &amp; without running scripts
-		const textValue = html && new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim();
-		if (textValue) title = textValue;
+		const html = pluginValue('BetterPresentation__BlockText') as string | undefined;
+		let title = html && new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim();
+		const imageUrl = (pluginValue('BetterPresentation__Image') as string | undefined) || undefined;
 
-		// if there is an image field, use that as the image
-		const imageField = getPluginField('BetterPresentation__Image', modelFields, ctx);
-		console.info('imageField', imageField);
-		const imageValue = getValue(imageField, item, ctx) as string | undefined;
-		if (imageValue) imageUrl = imageValue;
+		// Nothing set, so DatoCMS uses its default presentation
+		if (!title && !imageUrl) return undefined;
 
-		// if there is no title or image, return undefined, which will make DatoCMS use the default presentation
-		if (!title && !imageUrl) {
-			return undefined;
-		}
-
-		// We need a title, but we've only gotten an image, so we'll try some fields
+		// Only an image: try the model's title field, then common title fields, then the ID
 		if (!title) {
-			// get the hooked up title field, if this is set it will always be correct, but it's not always set
-			// so we'll try some other fields if it's not
 			const titleFieldId = ctx.itemTypes[itemTypeId]?.relationships.title_field.data?.id;
 			const byApiKey = (key: string) => modelFields.find(f => f.attributes.api_key === key);
-			title = (getValue(
-				modelFields.find(f => f.id === titleFieldId),
-				item,
-				ctx
-			) ??
-				getValue(byApiKey('title'), item, ctx) ??
-				getValue(byApiKey('name'), item, ctx) ??
+			title = (valueOf(modelFields.find(f => f.id === titleFieldId)) ??
+				valueOf(byApiKey('title')) ??
+				valueOf(byApiKey('name')) ??
 				item.id) as string;
 		}
-		console.info('imageUrl', imageUrl);
 
-		return {
-			title,
-			imageUrl,
-		};
+		console.info({ title, imageUrl });
+
+		return { title, imageUrl };
 	},
 });
