@@ -5,7 +5,7 @@ const isProd = !process.argv.includes('--dev');
 
 if (fs.existsSync('build')) {
 	fs.readdirSync('build').forEach(file => {
-		fs.rmSync(file, { recursive: true, force: true });
+		fs.rmSync(`build/${file}`, { recursive: true, force: true });
 	});
 } else {
 	fs.mkdirSync('build', { recursive: true });
@@ -22,6 +22,7 @@ const config = {
 	outdir: 'build',
 	logLevel: 'info',
 	minify: isProd,
+	pure: isProd ? ['console.log', 'console.info', 'console.debug', 'console.dir'] : [],
 	sourcemap: true,
 	external: ['esbuild'],
 };
